@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+use laravel::config::queue::ConnectionConfig;
 use laravel::queue::{Attempt, Middleware, Next};
 use laravel::time::ExactDuration;
 
@@ -115,7 +116,7 @@ impl Middleware for CircuitBreakerMiddleware {
 
         let admission = match admit(&breaker, &job).await {
             Ok(admission) => admission,
-            Err(error) if attempt.connection() == "sync" => return Err(error),
+            Err(error) if runs_inline(attempt) => return Err(error),
             Err(error) => {
                 laravel::report(error);
                 Admission::Hold
@@ -131,6 +132,15 @@ impl Middleware for CircuitBreakerMiddleware {
             Admission::Run => run(next, &breaker, false).await,
         }
     }
+}
+
+/// Whether the attempt's connection uses the `sync` driver, which drops released jobs. The
+/// connection's name may be anything.
+fn runs_inline(attempt: &Attempt) -> bool {
+    matches!(
+        laravel::config().queue.connections.get(attempt.connection()),
+        Some(ConnectionConfig::Sync)
+    )
 }
 
 async fn admit(breaker: &CircuitBreaker, job: &HeldJob) -> laravel::Result<Admission> {
