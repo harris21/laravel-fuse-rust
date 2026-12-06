@@ -1,0 +1,27 @@
+[package]
+name = "laravel-fuse"
+description = "Circuit breaker for Laravel Rust queue jobs."
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99"
+license = "MIT"
+authors = ["Harris Raftopoulos"]
+repository = "https://github.com/harris21/laravel-fuse-rust"
+readme = "README.md"
+keywords = ["laravel", "circuit-breaker", "queue", "jobs", "resilience"]
+categories = ["web-programming", "asynchronous"]
+include = ["src/**", "resources/views/**", "Cargo.toml", "README.md", "LICENSE"]
+
+[lib]
+name = "fuse"
+
+[dependencies]
+async-trait = "0.1"
+laravel-rust = { version = "0.2", default-features = false }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+uuid = { version = "1", default-features = false, features = ["std"] }
+
+[dev-dependencies]
+laravel-rust = { version = "0.2", default-features = false, features = ["minijinja"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
