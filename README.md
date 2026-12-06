@@ -136,6 +136,17 @@ Set `FUSE_STATUS_PAGE_ENABLED=true` to serve the page at `/fuse`. By default onl
 app.instance_as(Arc::new(AdminsOnly) as Arc<dyn ViewFuse>);
 ```
 
+## Differences from the PHP package
+
+The circuit behaves the same: the same states, windows, thresholds, events, cache keys, commands, and status page. The differences come from Rust and Laravel Rust:
+
+- **Configuration** lives in `src/app.rs` as `FuseConfig`, not in `config/fuse.php`. Classifiers and strategies are values, not class names.
+- **`#[UseCircuitBreaker]`** becomes a `middleware()` tuple, because Rust has no runtime attributes.
+- **The job timeout** isn't visible to middleware, so pass it with `.job_timeout(..)`.
+- **The `viewFuse` gate and `status_page.middleware`** become one `ViewFuse` implementation.
+- **`OldestJobProbe`** dates jobs to the millisecond from their UUIDv7 ID, so jobs dispatched in the same second are ordered too. Its candidate is `{ id, dispatched_at, name }` in `fuse:status --json`, where PHP has `{ uuid, created_at, name }`.
+- **Peak hours** read the clock in UTC unless `FUSE_TIMEZONE` is set, because Laravel Rust's clock runs in UTC.
+
 ## Testing
 
 ```shell

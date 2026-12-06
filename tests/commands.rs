@@ -66,3 +66,36 @@ async fn reset_closes_every_service(app: Application) -> laravel::Result<()> {
 
     Ok(())
 }
+
+#[laravel::test]
+async fn commands_warn_when_no_services_are_configured() {
+    let app = Application::configure()
+        .for_testing(env!("CARGO_MANIFEST_DIR"))
+        .with_providers(|providers| {
+            providers.add(fuse::FuseServiceProvider);
+        })
+        .create();
+
+    for command in ["fuse:status", "fuse:reset"] {
+        app.command(command)
+            .await
+            .assert_successful()
+            .assert_error_output_contains("No services are configured");
+    }
+}
+
+#[laravel::test(app = common::create)]
+async fn json_status_carries_the_stats(app: Application) -> laravel::Result<()> {
+    CircuitBreaker::new("stripe").force_open().await?;
+
+    app.command("fuse:status --json")
+        .await
+        .assert_successful()
+        .assert_output_contains("\"services\": [")
+        .assert_output_contains("\"failure_rate\": 0.0")
+        .assert_output_contains("\"min_requests\": 4")
+        .assert_output_contains("\"recovery_at\": ")
+        .assert_output_contains("\"probe_candidate\": null");
+
+    Ok(())
+}
