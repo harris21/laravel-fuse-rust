@@ -28,18 +28,18 @@ When Stripe goes down at 11 PM, your queue workers don't know. They keep trying 
 
 ## Features
 
-- **Three-State Circuit Breaker** — CLOSED (normal), OPEN (protected), HALF-OPEN (testing recovery)
-- **Intelligent Failure Classification** — 429 rate limits and auth errors don't trip the circuit
-- **Peak Hours Support** — Different thresholds for business hours vs. off-peak
-- **Configurable Window Tracking** — Tumbling time buckets (default 60s, tunable per service) with automatic expiration, no cleanup needed
-- **Thundering Herd Prevention** — a cache lock ensures only one worker probes during recovery
-- **Zero Data Loss** — Jobs are released back onto the queue, not failed
-- **Automatic Recovery** — The circuit tests and heals itself when services return
-- **Optional Recovery Strategies** — Single-probe works out of the box; plug in your own strategy if a service needs to warm back up differently
-- **Per-Service Circuits** — Separate breakers for Stripe, Mailgun, your microservices
-- **Events** — Get notified on state transitions for alerting and monitoring
-- **Real-Time Status Page** — Built-in monitoring dashboard with live state updates
-- **Pure Laravel Rust** — Uses the framework's cache and job middleware, nothing else
+- **Three-State Circuit Breaker**: CLOSED (normal), OPEN (protected), HALF-OPEN (testing recovery)
+- **Intelligent Failure Classification**: 429 rate limits and auth errors don't trip the circuit
+- **Peak Hours Support**: Different thresholds for business hours vs. off-peak
+- **Configurable Window Tracking**: Tumbling time buckets (default 60s, tunable per service) with automatic expiration, no cleanup needed
+- **Thundering Herd Prevention**: a cache lock ensures only one worker probes during recovery
+- **Zero Data Loss**: Jobs are released back onto the queue, not failed
+- **Automatic Recovery**: The circuit tests and heals itself when services return
+- **Optional Recovery Strategies**: Single-probe works out of the box; plug in your own strategy if a service needs to warm back up differently
+- **Per-Service Circuits**: Separate breakers for Stripe, Mailgun, your microservices
+- **Events**: Get notified on state transitions for alerting and monitoring
+- **Real-Time Status Page**: Built-in monitoring dashboard with live state updates
+- **Pure Laravel Rust**: Uses the framework's cache and job middleware, nothing else
 
 ---
 
@@ -49,11 +49,11 @@ When Stripe goes down at 11 PM, your queue workers don't know. They keep trying 
   <img src="art/circuit-states.png" width="700" alt="Circuit Breaker States">
 </p>
 
-**CLOSED** — Normal operations. All jobs run. Failures are tracked in the background.
+**CLOSED**: Normal operations. All jobs run. Failures are tracked in the background.
 
-**OPEN** — Protection mode. After the failure threshold is exceeded, the circuit trips. Jobs are released in about a millisecond instead of waiting 30 seconds for a timeout, and no API calls are made.
+**OPEN**: Protection mode. After the failure threshold is exceeded, the circuit trips. Jobs are released in about a millisecond instead of waiting 30 seconds for a timeout, and no API calls are made.
 
-**HALF-OPEN** — Testing recovery. After the timeout period, one probe job tests whether the service recovered. Success closes the circuit. Failure reopens it. If you need to, you may [customize the probe](#recovery-strategies).
+**HALF-OPEN**: Testing recovery. After the timeout period, one probe job tests whether the service recovered. Success closes the circuit. Failure reopens it. If you need to, you may [customize the probe](#recovery-strategies).
 
 If a cache call fails while Fuse decides whether a job may run, for example on a timeout, the middleware reports the error and releases the job with its `release` delay, so that error does not count toward the job's `max_errors`. If the kill switch can't be read, Fuse reports that too and goes by `FuseConfig::enabled`. On a connection that uses the `sync` driver, where a release would drop the job, the error is returned instead.
 
@@ -114,7 +114,7 @@ impl ChargeCustomer {
     }
 
     async fn handle(self) -> laravel::Result<()> {
-        // Your payment logic - unchanged
+        // Your payment logic, unchanged
         Ok(())
     }
 }
@@ -240,7 +240,7 @@ Service::new()
     .peak_hours(9, 17)         // 9 AM to 5 PM
 ```
 
-During peak hours (9 AM - 5 PM), the circuit uses the higher threshold to maximize successful transactions. Outside peak hours, it uses the lower threshold for earlier protection.
+During peak hours (9 AM to 5 PM), the circuit uses the higher threshold to maximize successful transactions. Outside peak hours, it uses the lower threshold for earlier protection.
 
 Without `peak_hours_threshold`, a service uses its `threshold` (or `default_threshold` when it sets none) at every hour of the day. With a peak threshold but no `peak_hours`, peak hours run from 9 to 17.
 
@@ -252,7 +252,7 @@ Laravel Rust's clock runs in UTC, so peak hours are read in UTC. Set `FUSE_TIMEZ
 
 ## Tracking Window
 
-Failures are counted in fixed time windows (tumbling buckets), and the circuit only evaluates the failure rate once a window has gathered `min_requests` attempts. This matters for low-volume services: if a service doesn't see `min_requests` attempts within a single window, the failure rate is never checked and the circuit can't trip. The default 60-second window fits busy services — quieter ones need a wider window so enough attempts accumulate.
+Failures are counted in fixed time windows (tumbling buckets), and the circuit only evaluates the failure rate once a window has gathered `min_requests` attempts. This matters for low-volume services: if a service doesn't see `min_requests` attempts within a single window, the failure rate is never checked and the circuit can't trip. The default 60-second window fits busy services. Quieter ones need a wider window so enough attempts accumulate.
 
 Widen the window so enough samples accumulate before the bucket rolls over:
 
@@ -269,7 +269,7 @@ Set it globally with `default_window`, per service as above, or on the middlewar
 
 Successes count in the same window as failures. A service that had 3 successes and then fails 3 times reaches 50% at 6 attempts, not at 5 failures.
 
-Trade-offs to keep in mind: a longer window reacts more slowly and keeps the circuit eligible to stay open longer, and because buckets are tumbling, a failure burst that straddles a boundary is split across two windows — so worst-case detection can lag by up to one window.
+Trade-offs to keep in mind: a longer window reacts more slowly and keeps the circuit eligible to stay open longer, and because buckets are tumbling, a failure burst that straddles a boundary is split across two windows, so worst-case detection can lag by up to one window.
 
 ---
 
@@ -290,7 +290,7 @@ Not all errors indicate a service is down. Fuse only counts real outages:
 
 The 401 and 403 rules apply to responses from the HTTP client (`laravel::http::client`). A 429 doesn't count whether it comes from the HTTP client, from `laravel::abort(429)`, or from the rate limiter's `TooManyAttempts`.
 
-This prevents false positives. A rate limit doesn't mean Stripe is down - it means you're sending too many requests.
+This prevents false positives. A rate limit doesn't mean Stripe is down. It means you're sending too many requests.
 
 An error that doesn't count still counts as an attempt, so it lowers the failure rate.
 
@@ -298,7 +298,7 @@ An error that doesn't count still counts as an attempt, so it lowers the failure
 
 ## Custom Failure Classification
 
-The default behavior works well for most APIs, but some services deviate from HTTP standards. For example, Stripe returns `500` for idempotency errors that are actually client-side issues — not outages.
+The default behavior works well for most APIs, but some services deviate from HTTP standards. For example, Stripe returns `500` for idempotency errors that are actually client-side issues, not outages.
 
 You can override the failure classification per service by implementing `FailureClassifier` and setting it on the service:
 
@@ -325,7 +325,7 @@ pub struct StripeFailureClassifier;
 
 impl FailureClassifier for StripeFailureClassifier {
     fn should_count(&self, error: &laravel::Error) -> bool {
-        // Stripe returns 500 for idempotency errors — not a real outage
+        // Stripe returns 500 for idempotency errors, which aren't a real outage
         let idempotency = error
             .downcast_ref::<client::Error>()
             .and_then(client::Error::response)
@@ -411,7 +411,7 @@ If you would rather stop the whole service when it is rate limited, a custom cla
 
 ## Recovery Strategies
 
-By default, when a circuit is half-open, Fuse lets a single probe job through to test whether the service has recovered. If it succeeds, the circuit closes and traffic returns to full speed; if it fails, the circuit reopens. You don't need to configure anything for this — it's how Fuse works out of the box (`SingleProbe`).
+By default, when a circuit is half-open, Fuse lets a single probe job through to test whether the service has recovered. If it succeeds, the circuit closes and traffic returns to full speed; if it fails, the circuit reopens. You don't need to configure anything for this: it's how Fuse works out of the box (`SingleProbe`).
 
 If you would like more control over how a recovered service is tested, you may provide your own recovery strategy by implementing the `RecoveryStrategy` trait. This is entirely optional.
 
@@ -527,20 +527,20 @@ Laravel Rust discovers `#[listener]` functions on its own. A listener that retur
 ### Event Fields
 
 **CircuitBreakerOpened:**
-- `service` — The service name (e.g., "stripe")
-- `failure_rate` — Current failure percentage
-- `attempts` — Total attempts in the window
-- `failures` — Failed attempts in the window
+- `service`: The service name (e.g., "stripe")
+- `failure_rate`: Current failure percentage
+- `attempts`: Total attempts in the window
+- `failures`: Failed attempts in the window
 
 **CircuitBreakerHalfOpen:**
-- `service` — The service name
+- `service`: The service name
 
 **CircuitBreakerClosed:**
-- `service` — The service name
+- `service`: The service name
 
 ### Wiring Events to Monitoring
 
-Fuse only emits events — it deliberately doesn't log, page, or export metrics itself, so nothing about your monitoring stack needs to be known by the package. Point a listener at whichever tool you already use.
+Fuse only emits events. It deliberately doesn't log, page, or export metrics itself, so nothing about your monitoring stack needs to be known by the package. Point a listener at whichever tool you already use.
 
 **Slack (or any webhook-based alert):**
 
@@ -601,10 +601,10 @@ impl ChargeCustomer {
 
 What actually happens, second by second:
 
-1. **11:00:00 PM** — Stripe starts returning `503`s. Jobs still run at full speed; each one waits out a real timeout before failing, and every failure is tallied in the current window.
-2. **11:00:04 PM** — The 5th failure lands and the failure rate crosses 50%. The circuit trips: `CircuitBreakerOpened` fires with the failure rate, attempts, and failure count for your listeners to log or alert on.
-3. **11:00:04 PM onward** — Every new `ChargeCustomer` job is turned away by the middleware in about a millisecond, no HTTP call made, and is released back onto the queue with a 20s delay. Your workers stay free to process jobs for other services instead of blocking on Stripe timeouts.
-4. **11:00:34 PM** — 30 seconds after opening, the next job to run is let through as a single probe. The circuit is now half-open; `CircuitBreakerHalfOpen` fires. Every other released job stays parked — the recovery strategy only ever admits one probe at a time (see [Recovery Strategies](#recovery-strategies)).
+1. **11:00:00 PM**: Stripe starts returning `503`s. Jobs still run at full speed; each one waits out a real timeout before failing, and every failure is tallied in the current window.
+2. **11:00:04 PM**: The 5th failure lands and the failure rate crosses 50%. The circuit trips: `CircuitBreakerOpened` fires with the failure rate, attempts, and failure count for your listeners to log or alert on.
+3. **11:00:04 PM onward**: Every new `ChargeCustomer` job is turned away by the middleware in about a millisecond, no HTTP call made, and is released back onto the queue with a 20s delay. Your workers stay free to process jobs for other services instead of blocking on Stripe timeouts.
+4. **11:00:34 PM**: 30 seconds after opening, the next job to run is let through as a single probe. The circuit is now half-open; `CircuitBreakerHalfOpen` fires. Every other released job stays parked, because the recovery strategy only ever admits one probe at a time (see [Recovery Strategies](#recovery-strategies)).
 5. **Two outcomes:**
    - **Stripe recovered:** the probe succeeds, the circuit closes, `CircuitBreakerClosed` fires, and the backlog of released jobs drains at full speed as their delays expire.
    - **Stripe is still down:** the probe fails, the circuit reopens immediately (no need to re-accumulate 5 failures), and the cycle repeats from step 4 after another 30s.
@@ -613,9 +613,9 @@ Without Fuse, all of those queued jobs would each burn a full HTTP timeout retry
 
 ### Isolating one customer's broken webhook endpoint
 
-A common queue pattern is delivering outbound webhooks to URLs your customers configure themselves — you don't control their uptime, and one customer's misconfigured or down endpoint shouldn't slow down deliveries to everyone else.
+A common queue pattern is delivering outbound webhooks to URLs your customers configure themselves. You don't control their uptime, and one customer's misconfigured or down endpoint shouldn't slow down deliveries to everyone else.
 
-Fuse's circuits are keyed by the name you pass in, so naming the circuit per recipient gets you per-recipient isolation for free — no extra config needed, since an unconfigured circuit name falls back to your `default_*` settings:
+Fuse's circuits are keyed by the name you pass in, so naming the circuit per recipient gets you per-recipient isolation for free. No extra config is needed, since an unconfigured circuit name falls back to your `default_*` settings:
 
 ```rust
 #[derive(Queueable)]
@@ -643,9 +643,9 @@ impl DeliverWebhook {
 }
 ```
 
-If endpoint `#42` starts timing out, only the `webhook:42` circuit trips. Deliveries to endpoints `#7`, `#118`, and everyone else keep flowing at full speed through the same queue, same workers, same job — they're each tracked under their own name and never see endpoint 42's failures. Once endpoint 42 recovers, its circuit closes independently, exactly like the Stripe scenario above.
+If endpoint `#42` starts timing out, only the `webhook:42` circuit trips. Deliveries to endpoints `#7`, `#118`, and everyone else keep flowing at full speed through the same queue, same workers, same job. They're each tracked under their own name and never see endpoint 42's failures. Once endpoint 42 recovers, its circuit closes independently, exactly like the Stripe scenario above.
 
-**Caveat:** `fuse:status`, `fuse:open`/`fuse:close`, and the status page only know about services added to `FuseConfig` — they can't discover dynamically named circuits like `webhook:42`. If you need CLI or dashboard visibility into a specific high-traffic endpoint, add it to `FuseConfig` explicitly; otherwise, inspect it in code with `CircuitBreaker::new(format!("webhook:{id}")).stats().await?`.
+**Caveat:** `fuse:status`, `fuse:open`/`fuse:close`, and the status page only know about services added to `FuseConfig`. They can't discover dynamically named circuits like `webhook:42`. If you need CLI or dashboard visibility into a specific high-traffic endpoint, add it to `FuseConfig` explicitly; otherwise, inspect it in code with `CircuitBreaker::new(format!("webhook:{id}")).stats().await?`.
 
 ---
 
@@ -708,10 +708,10 @@ fuse.status_page.polling_interval = 5.seconds().into(); // Frontend refresh inte
 
 - **Circuit state** for each configured service (CLOSED, OPEN, HALF-OPEN)
 - **State history** with timestamped transitions
-- **Live stats** — attempts, failures, failure rate per window
-- **Recovery info** — when the circuit opened and when it will test recovery
-- **Elected probe job** — which job will test recovery, when a service uses `OldestJobProbe`
-- **Auto-refresh** — polls the backend every 2 seconds (configurable)
+- **Live stats**: attempts, failures, failure rate per window
+- **Recovery info**: when the circuit opened and when it will test recovery
+- **Elected probe job**: which job will test recovery, when a service uses `OldestJobProbe`
+- **Auto-refresh**: polls the backend every 2 seconds (configurable)
 
 If Fuse can't read the cache, the page says the data is unavailable and `/fuse/data` answers `503`.
 
@@ -762,13 +762,13 @@ Forces the circuit CLOSED immediately. Useful when a service has recovered but t
 
 When the circuit opens, your application needs a plan. Here are common strategies:
 
-**Return cached data** — Show last known prices, cached shipping rates, or stale product info. Slightly stale data beats an error page.
+**Return cached data**: Show last known prices, cached shipping rates, or stale product info. Slightly stale data beats an error page.
 
-**Use a fallback service** — Switch to a backup payment provider, or show "payment pending" and queue it for later.
+**Use a fallback service**: Switch to a backup payment provider, or show "payment pending" and queue it for later.
 
-**Queue for later** — Fuse already does this by releasing jobs. For requests handled inline, dispatch a job to retry when the circuit closes.
+**Queue for later**: Fuse already does this by releasing jobs. For requests handled inline, dispatch a job to retry when the circuit closes.
 
-**Graceful degradation** — Hide the feature entirely. Can't load recommendations? Don't show that section. The page still works.
+**Graceful degradation**: Hide the feature entirely. Can't load recommendations? Don't show that section. The page still works.
 
 ---
 
@@ -782,7 +782,7 @@ use fuse::CircuitBreaker;
 let breaker = CircuitBreaker::new("stripe");
 
 if breaker.is_open().await? {
-    // Circuit is open - use fallback
+    // Circuit is open, so use the fallback
     return fallback_response().await;
 }
 
