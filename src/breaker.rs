@@ -184,15 +184,13 @@ impl CircuitBreaker {
     ///
     /// Fails when the cache can't be read or written.
     pub async fn is_open(&self) -> laravel::Result<bool> {
-        if self.state().await? != CircuitState::Open {
+        let state = self.state().await?;
+
+        if state != CircuitState::Open {
             return Ok(false);
         }
 
-        let opened_at: Option<i64> = cache::get(&self.key("opened_at")).await?;
-
-        if let Some(opened_at) = opened_at
-            && now() - opened_at >= seconds(self.timeout)
-        {
+        if self.timed_out(state).await? {
             self.transition_to(CircuitState::HalfOpen, Trip::default()).await?;
 
             return Ok(!self.is_half_open().await?);
@@ -373,6 +371,12 @@ impl CircuitBreaker {
                     return Ok(false);
                 }
 
+                // A failed probe may have reopened the circuit since the caller saw its timeout
+                // pass, so check the timeout again under the lock.
+                if new_state == CircuitState::HalfOpen && !self.timed_out(current).await? {
+                    return Ok(false);
+                }
+
                 if current == CircuitState::Closed && new_state == CircuitState::Open {
                     self.forget_candidate().await;
                 }
@@ -417,6 +421,17 @@ impl CircuitBreaker {
             CircuitState::HalfOpen => CircuitBreakerHalfOpen { service }.dispatch().await,
             CircuitState::Closed => CircuitBreakerClosed { service }.dispatch().await,
         }
+    }
+
+    /// Whether a circuit in `state` is open and has been for its timeout.
+    async fn timed_out(&self, state: CircuitState) -> laravel::Result<bool> {
+        if state != CircuitState::Open {
+            return Ok(false);
+        }
+
+        let opened_at: Option<i64> = cache::get(&self.key("opened_at")).await?;
+
+        Ok(opened_at.is_some_and(|opened_at| now() - opened_at >= seconds(self.timeout)))
     }
 
     async fn forget_candidate(&self) {

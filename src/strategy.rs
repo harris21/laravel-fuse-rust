@@ -119,10 +119,26 @@ pub struct SingleProbe;
 
 #[async_trait]
 impl RecoveryStrategy for SingleProbe {
+    /// Takes the probe lock, and allows the attempt only while the circuit is still half-open. A
+    /// failed probe reopens the circuit before it frees the lock, so a job that checked the state
+    /// earlier and takes the lock afterwards gives it back instead of calling a service that is
+    /// down.
     async fn allows_attempt(&self, breaker: &CircuitBreaker) -> laravel::Result<bool> {
-        cache::lock(&breaker.key("probe"), breaker.probe_lock_ttl())?
+        let acquired = cache::lock(&breaker.key("probe"), breaker.probe_lock_ttl())?
             .acquire()
-            .await
+            .await?;
+
+        if !acquired {
+            return Ok(false);
+        }
+
+        match breaker.is_half_open().await {
+            Ok(true) => Ok(true),
+            checked => {
+                release_probe(breaker).await?;
+                checked.map(|_| false)
+            }
+        }
     }
 
     async fn record_success(&self, breaker: &CircuitBreaker) -> laravel::Result<bool> {
