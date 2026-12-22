@@ -833,11 +833,12 @@ The circuit behaves the same: the same states, windows, thresholds, events, cach
 ## Requirements
 
 - Rust 1.99+
-- Laravel Rust 0.4
+- Laravel Rust 0.5
 - Redis or the database cache store in production, so every worker shares the circuit's state and the probe lock
 
 | laravel-fuse | Laravel Rust |
 | --- | --- |
+| 0.4 | 0.5 |
 | 0.3 | 0.4 |
 | 0.2 | 0.3 |
 | 0.1 | 0.2 |
