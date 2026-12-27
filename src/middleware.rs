@@ -146,21 +146,27 @@ fn runs_inline(attempt: &Attempt) -> bool {
 async fn admit(breaker: &CircuitBreaker, job: &HeldJob) -> laravel::Result<Admission> {
     let strategy = breaker.recovery_strategy();
 
-    if breaker.is_open().await? {
-        strategy.observe_held_job(breaker, job).await?;
+    // A failed probe on another worker can reopen the circuit after `is_open` returns, so only a
+    // circuit that still reads closed lets the job run.
+    let state = if breaker.is_open().await? {
+        CircuitState::Open
+    } else {
+        breaker.state().await?
+    };
 
-        return Ok(Admission::Hold);
-    }
+    match state {
+        CircuitState::Closed => Ok(Admission::Run),
+        CircuitState::Open => {
+            strategy.observe_held_job(breaker, job).await?;
 
-    if breaker.is_half_open().await? {
-        return Ok(if strategy.allows_attempt_for(breaker, job).await? {
+            Ok(Admission::Hold)
+        }
+        CircuitState::HalfOpen => Ok(if strategy.allows_attempt_for(breaker, job).await? {
             Admission::Probe
         } else {
             Admission::Hold
-        });
+        }),
     }
-
-    Ok(Admission::Run)
 }
 
 async fn run(next: Next, breaker: &CircuitBreaker, probe: bool) -> laravel::Result<()> {

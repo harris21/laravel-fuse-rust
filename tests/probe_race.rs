@@ -3,15 +3,16 @@ mod common;
 use std::sync::Mutex;
 use std::time::Duration;
 
-use common::configure;
+use common::{ChargeCustomer, configure};
 use fuse::{CircuitBreaker, CircuitState, HeldJob, OldestJobProbe, RecoveryStrategy, SingleProbe};
 use laravel::cache::{self, MemoryStore, Store};
 use laravel::config::cache::StoreConfig;
 use laravel::testing::prelude::*;
 
-/// A value to write to the `opened_at` key right after its next read, as a failed probe
-/// reopening the circuit between two steps would.
-static REOPEN_AFTER_READ: Mutex<Option<String>> = Mutex::new(None);
+/// Key suffixes and the values to write to each such key right after its next read, as a failed probe
+/// reopening the circuit between two steps would. Tests run in parallel, so each hooks a key of
+/// its own service.
+static REOPEN_AFTER_READ: Mutex<Vec<(&str, String)>> = Mutex::new(Vec::new());
 
 #[derive(Default)]
 struct HookedStore(MemoryStore);
@@ -20,11 +21,13 @@ impl Store for HookedStore {
     async fn get(&self, key: &str) -> laravel::Result<Option<String>> {
         let value = self.0.get(key).await?;
 
-        if key.ends_with(":opened_at") {
-            let reopened = REOPEN_AFTER_READ.lock().unwrap().take();
-            if let Some(reopened) = reopened {
-                self.0.put(key, reopened, Duration::from_secs(3600)).await?;
-            }
+        let reopened = {
+            let mut hooks = REOPEN_AFTER_READ.lock().unwrap();
+            let hooked = hooks.iter().position(|(suffix, _)| key.ends_with(*suffix));
+            hooked.map(|index| hooks.swap_remove(index))
+        };
+        if let Some((_, reopened)) = reopened {
+            self.0.put(key, reopened, Duration::from_secs(3600)).await?;
         }
 
         Ok(value)
@@ -124,17 +127,42 @@ async fn a_job_that_takes_the_probe_lock_after_the_circuit_reopened_does_not_pro
 
 #[laravel::test(app = with_hooked_cache)]
 async fn a_circuit_reopened_after_its_timeout_was_read_stays_open(app: Application) -> laravel::Result<()> {
-    let breaker = CircuitBreaker::new("stripe");
+    let breaker = CircuitBreaker::new("postmark");
     breaker.force_open().await?;
     app.travel(breaker.timeout() + Duration::from_secs(1));
 
-    *REOPEN_AFTER_READ.lock().unwrap() = Some(laravel::now().timestamp().as_second().to_string());
+    REOPEN_AFTER_READ.lock().unwrap().push((
+        ":postmark:opened_at",
+        laravel::now().timestamp().as_second().to_string(),
+    ));
 
     assert!(
         breaker.is_open().await?,
         "is_open reported false for a circuit a failed probe just reopened"
     );
     assert_eq!(breaker.state().await?, CircuitState::Open);
+
+    Ok(())
+}
+
+#[laravel::test(app = with_hooked_cache)]
+async fn a_job_is_held_when_a_probe_reopens_the_circuit_while_it_is_admitted(app: Application) -> laravel::Result<()> {
+    let breaker = CircuitBreaker::new("stripe");
+    breaker.force_open().await?;
+    app.travel(breaker.timeout());
+    assert!(!breaker.is_open().await?);
+
+    // The job reads the circuit half-open, then a failed probe on another worker reopens it.
+    REOPEN_AFTER_READ
+        .lock()
+        .unwrap()
+        .push((":stripe:state", serde_json::to_string(&CircuitState::Open)?));
+
+    app.job(ChargeCustomer { failing: false })
+        .await
+        .assert_released_after(20.seconds());
+    assert_eq!(breaker.state().await?, CircuitState::Open);
+    assert!(probe_lock_is_free(&breaker).await?, "the probe lock is still held");
 
     Ok(())
 }
